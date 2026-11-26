@@ -5869,6 +5869,20 @@ namespace SureCart\BlockLibrary {
         public function reviewForm()
         {
         }
+        /**
+         * Encode shortcode brackets in already-escaped customer text.
+         *
+         * Block output goes through do_shortcode() in the_content, so a review
+         * containing [shortcode] would run. Hex entities, so that no core entity
+         * normalization touches them.
+         *
+         * @param string $text Escaped text.
+         *
+         * @return string
+         */
+        public function escapeShortcodeBrackets(string $text): string
+        {
+        }
     }
     /**
      * Block Service Provider Class
@@ -8448,14 +8462,6 @@ namespace SureCart\Controllers\Admin\Abandoned {
     {
         use \SureCart\Controllers\Admin\RendersEnhancedAdminView;
         /**
-         * Whether abandoned checkouts are enabled for this account.
-         *
-         * @return bool
-         */
-        protected function isEntitled(): bool
-        {
-        }
-        /**
          * Render the legacy WP_List_Table view for abandoned checkouts.
          */
         protected function renderWpListView()
@@ -8463,9 +8469,6 @@ namespace SureCart\Controllers\Admin\Abandoned {
         }
         /**
          * Render the DataViews SPA view for abandoned checkouts.
-         *
-         * When the account isn't entitled there's no data to show, so fall back to
-         * the classic view which renders the upgrade CTA banner.
          */
         protected function renderSpaView()
         {
@@ -11013,14 +11016,6 @@ namespace SureCart\Controllers\Admin\CancellationInsights {
     {
         use \SureCart\Controllers\Admin\RendersEnhancedAdminView;
         /**
-         * Whether subscription preservation (cancellation insights) is entitled.
-         *
-         * @return bool
-         */
-        protected function isEntitled(): bool
-        {
-        }
-        /**
          * Render the legacy WP_List_Table view for cancellation insights.
          */
         protected function renderWpListView()
@@ -11028,9 +11023,6 @@ namespace SureCart\Controllers\Admin\CancellationInsights {
         }
         /**
          * Render the DataViews SPA view for cancellation insights.
-         *
-         * When the account isn't entitled there's no data to show, so fall back to
-         * the classic view which renders the upgrade CTA banner.
          */
         protected function renderSpaView()
         {
@@ -16953,7 +16945,8 @@ namespace SureCart\Controllers\Rest {
          * The current user's customer id, creating and linking a live customer if they have none.
          *
          * Same approach as reviews: saving shouldn't wait for a first purchase. An existing test
-         * customer is reused; only users with neither get a live one.
+         * customer is reused; only users with neither get a live one, and only when no customer
+         * already owns their email (that one must be claimed through an email code or login link).
          *
          * @return string|\WP_Error
          */
@@ -31852,6 +31845,18 @@ namespace SureCart\Models\Blocks {
         {
         }
         /**
+         * Read a URL arg that may only be one of a fixed set of values.
+         *
+         * @param string $name          The arg name.
+         * @param array  $allowed       The allowed values.
+         * @param mixed  $default_value Used when the arg is missing or not allowed.
+         *
+         * @return mixed
+         */
+        protected function getAllowedUrlArg(string $name, array $allowed, $default_value)
+        {
+        }
+        /**
          * Get the query attribute.
          *
          * @param string $key The key.
@@ -41250,14 +41255,6 @@ namespace SureCart\Models {
         {
         }
         /**
-         * Sync the customer ids.
-         *
-         * @return array Array of synced items.
-         */
-        protected function syncCustomerIds()
-        {
-        }
-        /**
          * List the users customer ids.
          *
          * @return array
@@ -41304,11 +41301,15 @@ namespace SureCart\Models {
         {
         }
         /**
-         * Find an existing live customer by email and link it to this user.
+         * Find an existing live customer by this user's email.
          *
-         * @return string|null|WP_Error Customer ID if found and linked, null if not found, WP_Error on failure.
+         * A read-only lookup — it never links the customer. Matching on an unverified
+         * email and adopting the customer is an account-takeover vector, so callers
+         * must treat a match as "needs verification", not "this is you".
+         *
+         * @return \SureCart\Models\Customer|null|WP_Error Customer if found, null if none, WP_Error on failure.
          */
-        protected function findAndLinkLiveCustomerByEmail()
+        protected function findLiveCustomerByEmail()
         {
         }
         /**
@@ -41322,13 +41323,43 @@ namespace SureCart\Models {
         /**
          * Get or create the live customer id for this user.
          *
-         * This method first checks for an existing linked customer ID,
-         * then tries to find and link an existing customer by email,
-         * and finally creates a new customer if none is found.
+         * Returns an already-linked customer id. Otherwise it refuses to adopt an
+         * existing customer that merely shares this user's (unverified) email — that
+         * is an account-takeover vector — and only creates a new customer when none
+         * exists for the email.
          *
          * @return string|null|WP_Error Customer ID on success, WP_Error on failure.
          */
         protected function getOrCreateLiveCustomerId()
+        {
+        }
+        /**
+         * Link the existing live customer that owns this user's email.
+         *
+         * Only call after SureCart itself has proven the user controls the inbox
+         * (e.g. a verified email code). A WordPress user_email alone never proves
+         * ownership — it can be changed without confirmation.
+         *
+         * @return $this|false|WP_Error This on link, false when there is nothing to link, WP_Error on failure.
+         */
+        protected function linkVerifiedCustomerByEmail()
+        {
+        }
+        /**
+         * Claim a verified customer for this user, locking out anyone else who holds the account.
+         *
+         * A user_email can be set without confirmation, so the account a claim lands in may have
+         * been prepared by someone else. When a link is made the claim acts as a password reset:
+         * new random password, application passwords deleted, every session destroyed, the
+         * claiming visitor signed back in. Nothing changes when no link is made.
+         *
+         * Only call after SureCart itself has proven the visitor controls the inbox.
+         *
+         * @param \SureCart\Models\Customer|null $customer Verified customer to claim. Defaults to the live customer owning this user's email.
+         *
+         * @return $this|false|WP_Error This on claim, false when there is nothing to claim, WP_Error on failure.
+         */
+        protected function claimVerifiedCustomer($customer = null)
         {
         }
         /**
@@ -45471,6 +45502,14 @@ namespace SureCart\Rest {
         {
         }
         /**
+         * Error returned when a test checkout is finalized without permission to process test orders.
+         *
+         * @return \WP_Error
+         */
+        private function testModeRestrictedError(): \WP_Error
+        {
+        }
+        /**
          * Confirming an order was paid for.
          *
          * @param \WP_REST_Request $request Full details about the request.
@@ -45489,6 +45528,31 @@ namespace SureCart\Rest {
          * @return array Filtered response.
          */
         public function filter_response_by_context($data, $context)
+        {
+        }
+        /**
+         * Attach a signed token asserting the checkout is in live mode.
+         *
+         * Lets a guest skip the persisted-mode GET on finalize. The token is derived
+         * from the PLATFORM-returned checkout — never the request — and is a one-way
+         * HMAC over a public fact, so it is safe to emit regardless of login state.
+         * It is added after context filtering because `live_mode` is not in the
+         * schema and would otherwise be stripped.
+         *
+         * @param array $filtered Context-filtered response.
+         * @param mixed $source   Unfiltered checkout data from the platform.
+         * @return array Response with the token attached when the checkout is live.
+         */
+        protected function withLiveModeToken($filtered, $source)
+        {
+        }
+        /**
+         * Signed token asserting a checkout is in live mode.
+         *
+         * @param string $id Checkout id.
+         * @return string
+         */
+        private function liveModeToken($id): string
         {
         }
         /**
@@ -53406,7 +53470,7 @@ namespace SureCart\SetupGuide {
          * Done state per guide step.
          *
          * @param \WP_Post|null $default_form The default checkout form.
-         * @param bool          $sellable     Whether a published product has an active price.
+         * @param bool          $sellable     Whether a product has an active price.
          * @param bool          $payments     Whether the store can take payments, in either mode.
          * @return array<string, bool>
          */
@@ -53416,11 +53480,21 @@ namespace SureCart\SetupGuide {
         /**
          * The first sellable product, and what the product and test order steps link to.
          *
-         * Sellable: published, not archived, with an active price.
+         * Sellable: published or draft, not archived, with an active price. Drafts count because stores that sell
+         * only through buy links or custom pages keep their products as drafts.
          *
          * @return array `sellable`, `test_checkout_url`, `test_product_name`, `unpriced_product` (name and edit url, or null) and `unpriced_count`.
          */
         protected function productSignals(): array
+        {
+        }
+        /**
+         * Where a buyer picks a variant or enters an amount for a product.
+         *
+         * @param Product $product The product.
+         * @return string Empty when no page can take a test order.
+         */
+        protected function productPageUrl(\SureCart\Models\Product $product): string
         {
         }
         /**
@@ -54159,6 +54233,27 @@ namespace SureCart\Support {
          * @return string|null
          */
         public static function getCurrencyFromRequest()
+        {
+        }
+        /**
+         * The currency the visitor asked for in the URL, or else the cookie, without checking it is enabled.
+         *
+         * @return string The lowercase code, or an empty string when invalid.
+         */
+        public static function getRequestedCurrency(): string
+        {
+        }
+        /**
+         * Normalize a requested currency to a lowercase ISO 4217 shaped code.
+         *
+         * The value comes from the URL or a cookie and ends up in permalinks,
+         * so anything that is not exactly three letters is dropped.
+         *
+         * @param mixed $value The raw requested currency.
+         *
+         * @return string The lowercase code, or an empty string when invalid.
+         */
+        public static function sanitizeCurrencyCode($value): string
         {
         }
         /**
@@ -65055,11 +65150,27 @@ namespace SureCart\WordPress\Users {
         {
         }
         /**
-         * Get the checkout customer's email, fetching the customer when not expanded.
+         * Get the checkout's customer, fetching it when not expanded.
          *
-         * @return string|null
+         * @return \SureCart\Models\Customer|null Customer with an email, or null when it can't be determined.
          */
-        protected function getCustomerEmail()
+        protected function getCustomer()
+        {
+        }
+        /**
+         * Is this checkout's order the only one the customer has?
+         *
+         * A victim's customer already holds their own order, so a second one gives it away —
+         * as does a single order that came from a different checkout.
+         * Timestamps are not used — the platform creates a signed-in buyer's customer when the
+         * draft gets their email, any length of time before they pay.
+         * Fails closed when the orders can't be counted or matched to this checkout.
+         *
+         * @param \SureCart\Models\Customer $customer The checkout's customer.
+         *
+         * @return bool
+         */
+        protected function customerHasNoOtherOrders($customer): bool
         {
         }
         /**
