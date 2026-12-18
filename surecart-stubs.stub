@@ -11749,6 +11749,20 @@ namespace SureCart\BlockLibrary {
         public function escapeShortcodeBrackets(string $text): string
         {
         }
+        /**
+         * Link to the current page with some query args changed.
+         *
+         * Shortcode brackets are percent-encoded because the link is printed where
+         * do_shortcode() runs, and esc_url() skips that once the URL holds a `//`.
+         *
+         * @param array $add    Args to add.
+         * @param array $remove Keys to remove.
+         *
+         * @return string
+         */
+        public function currentUrl(array $add = [], array $remove = []): string
+        {
+        }
     }
     /**
      * Block Service Provider Class
@@ -13220,6 +13234,19 @@ namespace SureCart\BlockLibrary {
          * @return array
          */
         protected function toList($value)
+        {
+        }
+        /**
+         * Percent-encode any shortcode brackets left in a built link.
+         *
+         * add_query_arg() copies a URL fragment and nested query keys back
+         * unencoded, and these links are printed where do_shortcode() runs.
+         *
+         * @param string $url Built URL.
+         *
+         * @return string
+         */
+        private function encodeBrackets(string $url): string
         {
         }
         /**
@@ -74345,6 +74372,19 @@ namespace SureCart\WordPress\Shortcodes {
          * @return void
          */
         public function bootstrap($container)
+        {
+        }
+        /**
+         * Remove the paragraph around a checkout form shortcode that stands alone in a Paragraph block.
+         *
+         * Browsers end a `<p>` at the first `<div>`, which leaves the checkout fields outside their form.
+         * Core only unwraps a `<p>` with no attributes, and since WordPress 7.0 it adds a class to all of them.
+         *
+         * @param string $block_content The rendered paragraph.
+         *
+         * @return string
+         */
+        public function unwrapFormShortcode($block_content)
         {
         }
         /**
